@@ -1,47 +1,26 @@
 # RadioHeader
 
-**Cross-project memory for coding agents — stop re-solving bugs you already fixed in another project.**
+**Share project context across coding agents with local Markdown files.**
 
-```
-You: App shows white screen for 10+ seconds on launch
+When Claude Code writes down why it changed a piece of code, RadioHeader keeps the note in a local Markdown file. A week later, Codex can pick up where you left off without digging through the old chat.
 
-Claude: RadioHeader has experience from ProjectA:
-        "Task {} in SwiftUI .onAppear inherits Main Actor —
-        iCloud I/O blocks main thread, causing 10s+ white screen.
-        Fix: use Task.detached(priority:)"
+Say you track down a blank screen on launch with Claude Code. The main thread was waiting for an iCloud file. Save the cause and fix in RadioHeader. The next time Codex sees a blank screen, even in another app, it can run `radioheader search "blank screen"` and check whether the same fix applies.
 
-        Verifying this applies here... ✓ Same pattern. Applying fix.
-```
+The default install supports Claude Code and Codex CLI. Kimi Code, Gemini CLI, and Antigravity CLI also have native integrations. Other MCP clients have read-only access to the same knowledge base.
 
-One install. Works on Claude Code, Codex CLI, Kimi Code, Gemini CLI, Antigravity CLI, and any MCP-compatible agent. Shared memory with runtime-native hooks.
-
-[中文文档](README_zh.md) · [How It Works](docs/how-it-works.md) · [MCP Server](docs/mcp-server.md) · [Lessons Learned](docs/lessons-learned.md)
+[Setup](#setup) · [中文文档](README_zh.md) · [How it works](docs/how-it-works.md) · [MCP setup](docs/mcp-server.md)
 
 ---
 
-## What it does
+## What agents can share
 
-Coding agents are great at analysis but don't accumulate experience. Even with built-in memory, project memories are completely isolated: what Project A learned, Project B has no idea about.
+| Record | When to use it |
+|--------|----------------|
+| Project notes and task logs | When picking up work in a repository, check why a change was made and what was tested. |
+| Lessons from other projects | When a symptom looks familiar, look up a past fix and follow its source tag back to the original project. |
+| Context digest | At the start of a session, see which projects are active and what you've been working on. |
 
-RadioHeader solves this with three mechanisms:
-
-| Mechanism | What it does |
-|-----------|-------------|
-| **Echo** | After each task, experience flows back from the project into the global memory hub — automatically, via hooks |
-| **Search → Apply → Trace** | Guidance injected into `CLAUDE.md` / `AGENTS.md`: search when prior experience is likely relevant, verify matching entries, cite and apply them, and trace their source when needed |
-| **Shortwave** | Strips project names, file paths, and framework details from experience entries, producing universal knowledge units searchable across any tech stack |
-
-The result: the second time any agent in any project hits a similar problem, the answer is already there. Minutes to seconds.
-
-## What RadioHeader adds to coding agents
-
-| Capability | Without RadioHeader | With RadioHeader |
-|-----------|---------------------|------------------|
-| **Cross-project experience** | Each project is an island | Experience from 12+ projects flows to wherever it's needed |
-| **Use relevant memory** | Useful past experience is easy to miss | Search → Apply → Trace: verify relevance, cite the source, apply matching lessons |
-| **Learn from articles** | Copy-paste into prompts | `radioheader learn <url>` extracts and distills into searchable entries |
-| **Agent calibration** | Agent treats every user the same | Context digest: knows your project landscape, strengths, known weaknesses |
-| **Community knowledge** | Start from zero | Opt-in shared library with Stigmergy quality governance |
+RadioHeader adds instructions to `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md` so each agent knows where to look. At the end of a task, Echo prompts the agent to write down what it learned. A fix worth keeping for other projects can go into a short entry called a Shortwave, searchable by symptom.
 
 ---
 
@@ -153,16 +132,16 @@ RadioHeader ships a single data layer with **runtime adapters** that plug into w
 | | Claude Code | Codex CLI | Kimi Code | Gemini CLI | Antigravity CLI | MCP agents |
 |---|---|---|---|---|---|---|
 | Entry file | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.kimi-code/AGENTS.md` | `~/.gemini/GEMINI.md` | `~/.gemini/GEMINI.md` (shared) | System prompt |
-| Echo trigger | `PostToolUse Write\|Edit` | `UserPromptSubmit` snapshot + `Stop` diff | `BeforeAgent` snapshot + `AfterAgent` deny/retry | `PreInvocation` snapshot + `Stop` continue | — |
+| Echo trigger | `PostToolUse Write\|Edit` | `UserPromptSubmit` snapshot + `Stop` diff | `UserPromptSubmit` snapshot + `Stop` exit code 2 | `BeforeAgent` snapshot + `AfterAgent` deny/retry | `PreInvocation` snapshot + `Stop` continue | — |
 | Per-project scaffold | `.claude/settings.json` | `.codex/hooks.json` | `.kimi-code/AGENTS.md` (user-level hooks) | `GEMINI.md` (user-level hooks) | `GEMINI.md` (hooks in `~/.gemini/config/hooks.json`) | — |
 
 The Codex adapter uses a **snapshot + diff** loop (including edits made through `apply_patch` or shell commands): `UserPromptSubmit` fingerprints memory/topics/shortwave before each turn; `Stop` diffs against that fingerprint and uses `decision: block` with a continuation prompt if any step in the Echo chain was skipped.
 
 First-run permissions still belong to the client. In Codex, review new or changed hooks through `/hooks` before they can run. In Claude Code, writes to global topics and shortwave files under `~/.claude/` can prompt even in `acceptEdits`; ordinary settings allow rules do not pre-approve protected-path writes. Approve the intended edit in the normal permission prompt. A headless `-p` run that cannot obtain approval may leave the Echo chain incomplete. See [Codex hook trust](https://learn.chatgpt.com/docs/hooks) and [Claude protected paths](https://code.claude.com/docs/en/permission-modes#protected-paths).
 
-Kimi Code 2.3.3 integration requires **Python 3.11+**: UserPromptSubmit injects context, Stop uses exit code 2 for continuation, and existing models/custom hooks are preserved. Default `both` remains CC + Codex; use `all` for three runtimes. See [Kimi setup, validation and lifecycle limits](docs/kimi-code.md).
+Kimi Code 2.3.3 integration requires **Python 3.11+**: UserPromptSubmit injects context, Stop uses exit code 2 for continuation, and existing models/custom hooks are preserved. The default option `both` installs Claude Code and Codex adapters. Use `all` for all five native integrations. See [Kimi setup, validation and lifecycle limits](docs/kimi-code.md).
 
-Gemini CLI 0.70 integration: `SessionStart` injects context, `AfterAgent` denies once to request the Echo continuation, and other `settings.json` keys and hooks are preserved. `all` now installs all four runtimes. See [Gemini setup, validation and lifecycle limits](docs/gemini-cli.md).
+Gemini CLI 0.70 integration: `SessionStart` injects context, `AfterAgent` denies once to request the Echo continuation, and other `settings.json` keys and hooks are preserved. See [Gemini setup, validation and lifecycle limits](docs/gemini-cli.md).
 
 Antigravity CLI (`agy`) 1.5.14 integration: `SessionStart` injects context, `Stop` returns `continue` once for the Echo continuation, and other named hooks in `~/.gemini/config/hooks.json` are preserved. It shares the global `~/.gemini/GEMINI.md` rules section with Gemini CLI. See [Antigravity setup, validation and lifecycle limits](docs/antigravity-cli.md).
 
@@ -370,7 +349,7 @@ See [docs/lessons-learned.md](docs/lessons-learned.md) for the full list.
 
 | Project | What it does | Relationship | Status |
 |---------|-------------|--------------|--------|
-| **RadioHeader** | Cross-project experience framework for coding agents. Captures debugging experience and enforces its reuse. | This repo. The "rules and capture" layer. | Released, 240+ shortwave entries |
+| **RadioHeader** | Shares project notes and debugging experience across coding agents and projects. | This repo. The "rules and capture" layer. | Released, 240+ shortwave entries |
 | **[RadioMind](https://github.com/ZaptainZ/radiomind)** | Bionic memory core. Distills conversations into habits through three-body debate and dream refinement. | Uses RadioHeader's data. RadioHeader auto-upgrades search/consolidate when RadioMind is installed. | Released |
 | **RadioHand** | Personal agent framework. Multi-channel, task planning, tool orchestration. | Will use RadioMind as memory, RadioHeader as experience rules. | Planned |
 

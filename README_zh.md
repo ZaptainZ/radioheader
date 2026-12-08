@@ -1,47 +1,26 @@
 # RadioHeader
 
-**编程 Agent 的跨项目记忆——在项目 A 踩过的坑，项目 B 不必再踩。**
+**让编程 Agent 在本地共享项目上下文。**
 
-```
-你：App 启动白屏 10 秒以上
+Claude Code 把改代码的原因写进项目笔记，过几天换 Codex 接手，它也能读到。RadioHeader 把笔记保存在本地 Markdown 文件里，换工具时不用再翻聊天记录。
 
-Claude：RadioHeader 中有来自 ProjectA 的经验：
-        "SwiftUI .onAppear 中的 Task {} 继承 Main Actor，
-        iCloud I/O 阻塞主线程，导致 10s+ 白屏。
-        修复：用 Task.detached(priority:)"
+比如，你用 Claude Code 查过一次 iOS 应用启动白屏，发现是主线程在等一个 iCloud 文件。把原因和修法记进经验库，下次 Codex 在另一个应用里遇到白屏，就可以用 `radioheader search "白屏"` 查找这条笔记，看看是不是同一个问题。
 
-        验证一下是否适用…… ✓ 同样的模式。正在修复。
-```
+默认安装支持 Claude Code 和 Codex CLI。Kimi Code、Gemini CLI 和 Antigravity CLI 也有原生集成。其他 MCP 客户端可以只读查询同一份经验库。
 
-一次安装，Claude Code、Codex CLI、Kimi Code、Gemini CLI、Antigravity CLI 和所有 MCP 兼容 Agent 通用，共享同一份记忆。
-
-[English](README.md) · [工作原理](docs/how-it-works.md) · [MCP 服务](docs/mcp-server.md) · [实战经验](docs/lessons-learned.md)
+[安装](#安装) · [English](README.md) · [工作原理](docs/how-it-works.md) · [MCP 接入](docs/mcp-server.md)
 
 ---
 
-## 它做什么
+## Agent 之间共享什么
 
-编程 Agent 分析问题很强，但不会积累经验。即便有了原生 memory 系统，项目之间的记忆完全隔离——项目 A 踩过的坑，项目 B 根本不知道。
+| 记录 | 什么时候用 |
+|------|------------|
+| 项目笔记和任务日志 | 接手同一个仓库时，查上次为什么这么改、测过哪些情况。 |
+| 跨项目经验 | 遇到熟悉的症状时，找以前的修法，顺着来源标记回原项目看细节。 |
+| 上下文摘要 | 开新会话时，先看手头有哪些项目、最近在忙什么。 |
 
-RadioHeader 用三个机制解决这个问题：
-
-| 机制 | 做什么 |
-|------|--------|
-| **Echo（回波）** | 任务完成后，经验通过 hooks 自动从项目流回全局记忆中枢 |
-| **搜 → 用 → 追** | 注入 `CLAUDE.md` / `AGENTS.md` 的检索指引：按症状判断是否值得搜索，核验命中是否适用，引用后应用，必要时追溯来源 |
-| **Shortwave（短波）** | 从经验条目中剥离项目名、文件路径、框架细节，产出跨技术栈可搜索的通用知识单元 |
-
-效果：任何项目的任何 Agent 第二次碰到同类问题时，答案已经在那里了。
-
-## RadioHeader 给编程 Agent 带来了什么
-
-| 能力 | 没有 RadioHeader | 有 RadioHeader |
-|------|-----------------|---------------|
-| **跨项目经验** | 每个项目是孤岛 | 12+ 项目的经验流向需要它的地方 |
-| **复用相关记忆** | 过去的经验容易被遗漏 | 搜→用→追：核验适用性、引用来源、应用相关经验 |
-| **从文章学习** | 复制粘贴到 prompt | `radioheader learn <url>` 自动提取、精炼为可搜索条目 |
-| **Agent 校准** | Agent 对每个用户一视同仁 | 环境认知摘要：知道你的项目全景、长处、已知短板 |
-| **社区知识** | 从零开始 | 可选的共享库，Stigmergy 信息素质量治理 |
+RadioHeader 在 `AGENTS.md`、`CLAUDE.md` 或 `GEMINI.md` 里写明去哪里查笔记。任务结束时，Echo（回波）提醒 Agent 记下值得留用的经验。其他项目也用得上的修法，可以存成一条按症状检索的短波（Shortwave）。
 
 ---
 
@@ -146,23 +125,23 @@ radioheader mcp-server          # 启动 stdio 服务
 
 ---
 
-## 双 Runtime 支持
+## 支持的编程 Agent
 
 RadioHeader 的数据层只有一份，上层通过**运行时适配器**对接不同的编程 Agent：
 
 | | Claude Code | Codex CLI | Kimi Code | Gemini CLI | Antigravity CLI | MCP 客户端 |
 |---|---|---|---|---|---|---|
 | 入口文件 | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.kimi-code/AGENTS.md` | `~/.gemini/GEMINI.md` | `~/.gemini/GEMINI.md`（与 Gemini 共用） | System prompt |
-| Echo 触发 | `PostToolUse Write\|Edit` | `UserPromptSubmit` 快照 + `Stop` diff | `BeforeAgent` 快照 + `AfterAgent` deny 重试 | `PreInvocation` 快照 + `Stop` continue | — |
+| Echo 触发 | `PostToolUse Write\|Edit` | `UserPromptSubmit` 快照 + `Stop` diff | `UserPromptSubmit` 快照 + `Stop` 退出码 2 | `BeforeAgent` 快照 + `AfterAgent` deny 重试 | `PreInvocation` 快照 + `Stop` continue | — |
 | 项目脚手架 | `.claude/settings.json` | `.codex/hooks.json` | `.kimi-code/AGENTS.md` (user-level hooks) | `GEMINI.md` (user-level hooks) | `GEMINI.md`（hooks 在 `~/.gemini/config/hooks.json`） | — |
 
 Codex 侧采用**快照 + 差分**闭环（涵盖 `apply_patch` 和 shell 写入）：`UserPromptSubmit` 在每个 turn 前对 memory/topics/shortwave 做指纹；`Stop` 时 diff，发现 Echo 链有缺位就用 `decision: block` + continuation prompt 补齐。
 
 首次使用仍需遵循客户端权限流程：Codex 的新增或变更 Hook 要先通过 `/hooks` 审阅；CC 写入 `~/.claude/` 下的全局 topics/shortwave 时，即使处于 `acceptEdits`，也可能要求确认，普通 settings allow 规则不能预先批准受保护路径写入。请在正常权限提示中批准具体编辑；无法取得批准的无界面 `-p` 会话可能无法完成 Echo 链。参见 [Codex Hook 信任](https://learn.chatgpt.com/docs/hooks) 和 [CC 受保护路径](https://code.claude.com/docs/en/permission-modes#protected-paths)。
 
-Kimi Code 2.3.3 适配需要 **Python 3.11+**：摘要通过 UserPromptSubmit 注入，Stop 用退出码 2 请求补偿，保留现有模型和自定义 Hooks。默认 `both` 仍是 CC + Codex；三端安装使用 `all`。配置、验证和生命周期限制见 [Kimi 接入说明](docs/kimi-code.md)。
+Kimi Code 2.3.3 适配需要 **Python 3.11+**：摘要通过 UserPromptSubmit 注入，Stop 用退出码 2 请求补偿，保留现有模型和自定义 Hooks。默认选项 `both` 为 Claude Code 和 Codex 安装适配器，`all` 安装全部五种原生集成。配置、验证和生命周期限制见 [Kimi 接入说明](docs/kimi-code.md)。
 
-Gemini CLI 0.70 适配：`SessionStart` 注入摘要，`AfterAgent` 用 deny 请求一次 Echo 补偿，保留 `settings.json` 中其他配置和 Hooks。`all` 现在安装全部四个运行时。详见 [Gemini 接入说明](docs/gemini-cli.md)。
+Gemini CLI 0.70 适配：`SessionStart` 注入摘要，`AfterAgent` 用 deny 请求一次 Echo 补偿，保留 `settings.json` 中其他配置和 Hooks。详见 [Gemini 接入说明](docs/gemini-cli.md)。
 
 Antigravity CLI（`agy`）1.5.14 适配：`SessionStart` 注入摘要，`Stop` 返回一次 `continue` 请求 Echo 补偿，保留 `~/.gemini/config/hooks.json` 中其他命名 Hook；全局规则与 Gemini CLI 共用 `~/.gemini/GEMINI.md` 中的同一段。详见 [Antigravity 接入说明](docs/antigravity-cli.md)。
 
@@ -365,7 +344,7 @@ radioheader publish <文件>         # 发布（质量 ≥6/8 + 隐私 + 去重�
 
 | 项目 | 做什么 | 和 RadioHeader 的关系 | 阶段 |
 |------|--------|---------------------|------|
-| **RadioHeader** | 编程 Agent 跨项目经验框架。捕获调试经验并强制复用。 | 本仓库。"规则与捕获"层。 | 已发布，240+ 条经验 |
+| **RadioHeader** | 让编程 Agent 共享项目笔记与跨项目调试经验。 | 本仓库。"规则与捕获"层。 | 已发布，240+ 条经验 |
 | **[RadioMind](https://github.com/ZaptainZ/radiomind)** | 仿生记忆核心。把对话提炼为习惯（三体辩论 + 做梦修剪）。 | 读取 RadioHeader 数据并增强。RadioHeader 检测到 RadioMind 后自动升级 search/consolidate。 | 已发布 |
 | **RadioHand** | 个人 Agent 框架。多通道、任务规划、工具调度。 | 将使用 RadioMind 做记忆，RadioHeader 做经验规则。 | 规划中 |
 
